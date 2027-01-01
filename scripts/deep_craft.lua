@@ -65,11 +65,9 @@ local function findIngredient(owner, recipe, depth, oldPreviouslyChecked)
 	local previouslyChecked = copyTable(oldPreviouslyChecked)
 	previouslyChecked[recipe.product] = true
 
-	local builderTagCheck = recipe.builder_tag == nil or owner.replica.builder.inst:HasTag(recipe.builder_tag)
-	local techCheck = CanPrototypeRecipe(recipe.level, owner.replica.builder:GetTechTrees())
-	local skillTreeCheck = recipe.builder_skill == nil or
-		owner.replica.builder.inst.components.skilltreeupdater:IsActivated(recipe.builder_skill)
-	local canPrototype = techCheck and builderTagCheck and skillTreeCheck
+	--CanLearn checks builder_tag, builder_skill and their no_builder_* opposites
+	local canPrototype = CanPrototypeRecipe(recipe.level, owner.replica.builder:GetTechTrees())
+		and owner.replica.builder:CanLearn(recipe.name)
 	local knowsRecipe = owner.replica.builder:KnowsRecipe(recipe)
 
 	--if you can't craft this recipe or we get in some weird loop, stop
@@ -98,9 +96,7 @@ considerRecipe = function(owner, name, previouslyChecked, depth)
 	local ingredientRecipe = GetValidRecipe(name)
 	if ingredientRecipe ~= nil then
 		local can_prototype = CanPrototypeRecipe(ingredientRecipe.level, owner.replica.builder:GetTechTrees())
-			and (ingredientRecipe.builder_tag == nil or owner.replica.builder.inst:HasTag(ingredientRecipe.builder_tag))
-			and (ingredientRecipe.builder_skill == nil or
-				owner.replica.builder.inst.components.skilltreeupdater:IsActivated(ingredientRecipe.builder_skill))
+			and owner.replica.builder:CanLearn(name)
 		local knows_recipe = owner.replica.builder:KnowsRecipe(ingredientRecipe)
 		if (knows_recipe or can_prototype) and not ifRepeats(ingredientRecipe, previouslyChecked) then
 			--if craftable right now, that's our target; otherwise recurse one level deeper

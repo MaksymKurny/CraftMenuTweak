@@ -988,9 +988,12 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 	end
 
 	if GetModConfigData("CRAFT_COUNT") then
-		self.item_img.numtogive = self.item_img:AddChild(Text(UIFONT, 35, "", UICOLOURS.GOLD_UNIMPORTANT))
-		self.item_img.numtogive:SetPosition(25, -25)
-		self.item_img.numtogive:Hide()
+		-- not a child of item_img: the game kills all its children when the slot is empty --
+		local side = craftingmenu.is_left_aligned and 1 or -1 -- the button image is mirrored on the right
+		self.numtogive = self.craft_button.image:AddChild(Text(UIFONT, 35, "", UICOLOURS.GOLD_UNIMPORTANT))
+		self.numtogive:SetPosition(31 * side, -31)
+		self.numtogive:SetScale(1.25 * side, 1.25)
+		self.numtogive:Hide()
 	end
 
 	----------- Edit: unpin ("x") via right-click instead of left-click -----------
@@ -1228,15 +1231,15 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 		if GetModConfigData("CRAFT_COUNT") then
 			if data ~= nil and data.recipe ~= nil and data.meta ~= nil then
 				if data.recipe.numtogive ~= nil and data.recipe.numtogive > 1 then
-					self.item_img.numtogive:SetString("x" .. data.recipe.numtogive)
-					self.item_img.numtogive:Show()
+					self.numtogive:SetString("x" .. data.recipe.numtogive)
+					self.numtogive:Show()
 				else
-					self.item_img.numtogive:SetString("")
-					self.item_img.numtogive:Hide()
+					self.numtogive:SetString("")
+					self.numtogive:Hide()
 				end
 			else
-				self.item_img.numtogive:SetString("")
-				self.item_img.numtogive:Hide()
+				self.numtogive:SetString("")
+				self.numtogive:Hide()
 			end
 		end
 	end

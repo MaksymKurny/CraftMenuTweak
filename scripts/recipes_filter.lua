@@ -21,7 +21,7 @@ local function GetCharacterAtlas(owner)
 			atlas_name = (MOD_AVATAR_LOCATIONS[owner.prefab] or MOD_AVATAR_LOCATIONS.Default) ..
 			"avatar_" .. owner.prefab .. ".xml"
 		end
-	elseif GetModConfigData("CHAR_ICON") == 1 then
+	elseif GetModConfigData("CHAR_ICON") == 1 and not (owner ~= nil and owner.prefab == "wonkey") then -- no old icon for wonkey
 		atlas_name = resolvefilepath("images/crafting_menu_avatars_o.xml")
 	else
 		atlas_name = resolvefilepath("images/crafting_menu_avatars.xml")
@@ -99,6 +99,12 @@ else                    --- Old/New mode ---
 		"hammer",
 		"pitchfork",
 		"goldenpitchfork",
+
+		"fumaroleaxe",
+		"fumarolepickaxe",
+		"fumaroleshovel",
+		"fumarolehammer",
+		"fumarole_farm_hoe",
 
 		"moonglassaxe",
 		"antlionhat",
@@ -262,6 +268,7 @@ else                    --- Old/New mode ---
 		"boomerang",
 		"beemine",
 		"trap_teeth",
+		"trap_fumarole",
 		"coconade",
 		"spear_launcher",
 		"cutlass",
@@ -334,6 +341,7 @@ else                    --- Old/New mode ---
 		"reviver",
 		"healingsalve",
 		"healingsalve_acid",
+		"healingsalve_fumarole",
 		"tillweedsalve",
 		"bandage",
 		"antivenom", "antidote", -- IA TE
@@ -570,6 +578,7 @@ else                    --- Old/New mode ---
 		"dragonflyfurnace",
 
 		"support_pillar_scaffold",
+		"support_pillar_dreadstone_scaffold",
 		"archive_resonator_item",
 	}
 
