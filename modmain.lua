@@ -661,7 +661,7 @@ if GetModConfigData("CRAFT_ING") then
 								TheInput:GetLocalizedControl(TheInput:GetControllerID(), CONTROL_PRIMARY) ..
 								": " ..
 								(deep_recipe.actionstr ~= nil and STRINGS.UI.CRAFTING.RECIPEACTION[deep_recipe.actionstr] or STRINGS.UI.CRAFTING.BUILD) ..
-								" " .. STRINGS.NAMES[string.upper(deep_recipe.product)]
+								" " .. (STRINGS.NAMES[string.upper(deep_recipe.product)] or deep_recipe.name)
 
 						self.onclick = function()
 							DoRecipeClick(self.owner, self.deep_craft_recipe,
@@ -745,6 +745,34 @@ if GetModConfigData("CRAFT_ING") then
 				self.ing:SetTexture(GetInventoryItemAtlas(inv_image, true) or self.def_atlas, inv_image)
 			end
 		end)
+end
+
+--- Recipe names are not always prefab names (walter_rope, hermitshop_*...), so STRINGS.NAMES can be nil ---
+local function GetRecipeDisplayName(recipe)
+	return STRINGS.NAMES[string.upper(recipe.nameoverride or recipe.name)]
+		or STRINGS.NAMES[string.upper(recipe.product)]
+		or recipe.name
+end
+
+-- Same for icons: walter_rope has no walter_rope.tex, the recipe itself knows its image (rope.tex) --
+local function CreateRecipeIngredient(recipe_name)
+	local ingredient = Ingredient(recipe_name, 0)
+	local recipe = AllRecipes[recipe_name]
+	if recipe ~= nil then
+		ingredient.image = recipe.imagefn ~= nil and recipe.imagefn() or recipe.image
+		ingredient.atlas = recipe.atlas -- nil is fine, Ingredient:GetAtlas() finds it by image
+	end
+	return ingredient
+end
+
+-- Wraps the constructor itself: the vanilla one crashes before any post construct could run --
+local IngredientUI = require "widgets/ingredientui"
+local _IngredientUI_ctor = IngredientUI._ctor
+IngredientUI._ctor = function(self, atlas, image, quantity, on_hand, has_enough, name, owner, recipe_type, ...)
+	if name == nil and recipe_type ~= nil and AllRecipes[recipe_type] ~= nil then
+		name = GetRecipeDisplayName(AllRecipes[recipe_type])
+	end
+	return _IngredientUI_ctor(self, atlas, image, quantity, on_hand, has_enough, name, owner, recipe_type, ...)
 end
 
 --- Compact pinn bar ---
@@ -924,7 +952,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 							j = j + 1
 							local data_f = GetValidRecipe(fav[j])
 							if data_f ~= nil and data_f.builder_tag == nil then
-								table.insert(recipe.ingredients, Ingredient(fav[j], 0))
+								table.insert(recipe.ingredients, CreateRecipeIngredient(fav[j]))
 								break
 							end
 						end
@@ -937,7 +965,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 							j = j + 1
 							local data_c = GetValidRecipe(CRAFTING_FILTERS["CHARACTER"].recipes[j])
 							if data_c ~= nil and data_c.builder_tag ~= nil and owner ~= nil and owner:HasTag(data_c.builder_tag) then
-								table.insert(recipe.ingredients, Ingredient(CRAFTING_FILTERS["CHARACTER"].recipes[j], 0))
+								table.insert(recipe.ingredients, CreateRecipeIngredient(CRAFTING_FILTERS["CHARACTER"].recipes[j]))
 								break
 							end
 						end
@@ -949,7 +977,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 							j = j + 1
 							local data_s = self.craftingmenu:GetRecipeState(CRAFTING_FILTERS["CRAFTING_STATION"].recipes[j])
 							if data_s ~= nil and data_s.meta.can_build then
-								table.insert(recipe.ingredients, Ingredient(CRAFTING_FILTERS["CRAFTING_STATION"].recipes[j], 0))
+								table.insert(recipe.ingredients, CreateRecipeIngredient(CRAFTING_FILTERS["CRAFTING_STATION"].recipes[j]))
 								break
 							end
 						end
@@ -1419,7 +1447,7 @@ AddClassPostConstruct("craftingmenuprofile", function(self)
 				TABS_LIST[tab_name] = TABS_LIST[tab_name] or {
 					ingredients = {}
 				}
-				table.insert(TABS_LIST[tab_name].ingredients, Ingredient(recipe_name, 0))
+				table.insert(TABS_LIST[tab_name].ingredients, CreateRecipeIngredient(recipe_name))
 				self.dirty = true
 			end
 		end
@@ -1454,7 +1482,7 @@ AddClassPostConstruct("craftingmenuprofile", function(self)
 							for _, recipe in ipairs(recipes) do
 								local data_t = GetValidRecipe(recipe)
 								if data_t then
-									table.insert(TABS_LIST[tab_name].ingredients, Ingredient(recipe, 0))
+									table.insert(TABS_LIST[tab_name].ingredients, CreateRecipeIngredient(recipe))
 								end
 							end
 						end
