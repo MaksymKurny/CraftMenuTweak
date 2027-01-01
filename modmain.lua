@@ -772,7 +772,145 @@ IngredientUI._ctor = function(self, atlas, image, quantity, on_hand, has_enough,
 	if name == nil and recipe_type ~= nil and AllRecipes[recipe_type] ~= nil then
 		name = GetRecipeDisplayName(AllRecipes[recipe_type])
 	end
-	return _IngredientUI_ctor(self, atlas, image, quantity, on_hand, has_enough, name, owner, recipe_type, ...)
+	_IngredientUI_ctor(self, atlas, image, quantity, on_hand, has_enough, name, owner, recipe_type, ...)
+
+	-- lets the pinned tab popup recreate a single icon without touching the others --
+	local quant_text_scale, ingredient_recipe = ...
+	self.Recreate = function()
+		local has, num_found = owner.replica.inventory:Has(recipe_type, 1, true)
+		return IngredientUI(atlas, image, quantity, num_found, has, name, owner, recipe_type, quant_text_scale, ingredient_recipe)
+	end
+	self.display_name = name
+end
+
+--- Hold to craft in the pinned tab popup ---
+-- Same rule as vanilla pins: click once, then press again within a second and hold --
+local function SetupHoldCraft(pinslot, ing)
+	local recipe_data = ing.ingredient_recipe
+	local recipe = recipe_data.recipe
+	local can_hold = ing.deep_craft_recipe == nil and recipe.placer == nil
+	local _onclick = ing.onclick
+	local _onlosefocus = ing.onlosefocus
+
+	-- the popup was not rebuilt while the button was down, do it now --
+	local function FlushRefresh()
+		if ing.refresh_pending then
+			ing.refresh_pending = nil
+			pinslot.owner:PushEvent("refreshcrafting")
+		end
+	end
+
+	ing:SetOnDown(function()
+		-- stored in the pin slot, because ingredient widgets are recreated after every craft --
+		local last = pinslot.last_tab_click
+		pinslot.last_tab_click = nil
+		ing.recipe_held = can_hold and last ~= nil and last.name == recipe.name and (GetTime() - last.time) < 1
+	end)
+
+	ing:SetWhileDown(function()
+		if ing.recipe_held then
+			local data = pinslot.craftingmenu:GetRecipeState(recipe.name)
+			if data ~= nil and data.meta.can_build then
+				DoRecipeClick(pinslot.owner, data.recipe, ing.skin_name)
+			end
+		end
+	end)
+
+	ing:SetOnClick(function()
+		if ing.recipe_held then
+			ing.recipe_held = false
+		else
+			_onclick()
+			pinslot.last_tab_click = { name = recipe.name, time = GetTime() }
+		end
+		FlushRefresh()
+	end)
+
+	ing.onlosefocus = function(...)
+		ing.recipe_held = false
+		if _onlosefocus ~= nil then
+			_onlosefocus(...)
+		end
+		FlushRefresh()
+	end
+
+	-- updates the button in place while it is held: recreating it would drop the press --
+	local _tooltip = ing.tooltip
+	ing.RefreshHeld = function()
+		local meta = recipe_data.meta
+		local has = pinslot.owner.replica.inventory:Has(ing.recipe_type, 1, true)
+		local bg = (has or meta.build_state == "buffered") and "inv_slot.tex" or "resource_needed.tex"
+		ing.image_normal = bg
+		ing.image_focus = bg
+		ing.image:SetTexture(ing.atlas, bg)
+
+		if ing.fg ~= nil and ing.deep_craft_recipe == nil then
+			local locked = meta.build_state == "hint" or meta.build_state == "hide"
+			if locked or meta.can_build then
+				ing.fg:SetTexture(resolvefilepath("images/crafting_menu.xml"),
+					locked and "ingredient_lock.tex" or
+					meta.build_state == "prototype" and "ingredient_prototype.tex" or "ingredient_craft.tex")
+				ing.fg:Show()
+			else
+				ing.fg:Hide()
+			end
+			ing:SetTooltip(meta.can_build and _tooltip or ing.display_name)
+		end
+
+		-- "have/need" numbers below the button --
+		if ing.sub_ingredients ~= nil and _onlosefocus ~= nil and ing.ongainfocus ~= nil then
+			_onlosefocus()
+			ing.ongainfocus()
+		end
+	end
+end
+
+local function SetupIngredient(pinslot, ing)
+	if ing.ingredient_recipe ~= nil and ing.onclick ~= nil then
+		SetupHoldCraft(pinslot, ing)
+	end
+end
+
+local function ShowFilterPopup(pinslot, filter_recipe)
+	local popup = pinslot.recipe_popup
+	popup:ShowPopup(filter_recipe)
+	for _, ing in ipairs(popup.ingredients.ingredient_widgets) do
+		SetupIngredient(pinslot, ing)
+	end
+end
+
+-- Rebuilding the popup kills the button under the mouse, so while it is held --
+-- update that button in place, recreate only the other icons and do the full rebuild on release --
+local function RefreshFilterPopup(pinslot, filter_recipe)
+	local ingredients = pinslot.recipe_popup.ingredients
+	local widgets = ingredients ~= nil and ingredients.ingredient_widgets or {}
+	local held = nil
+	for _, ing in ipairs(widgets) do
+		if ing.down and ing.RefreshHeld ~= nil then
+			held = ing
+			break
+		end
+	end
+
+	if held == nil then
+		ShowFilterPopup(pinslot, filter_recipe)
+		return
+	end
+
+	for i, ing in ipairs(widgets) do
+		if ing ~= held then
+			local new_ing = ing.parent:AddChild(ing.Recreate())
+			new_ing:SetPosition(ing:GetPosition())
+			if GetGameModeProperty("icons_use_cc") then
+				new_ing.ing:SetEffect("shaders/ui_cc.ksh")
+			end
+			ing:Kill()
+			widgets[i] = new_ing
+			SetupIngredient(pinslot, new_ing)
+		end
+	end
+	held.refresh_pending = true
+	held.RefreshHeld()
 end
 
 --- Compact pinn bar ---
@@ -997,7 +1135,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 					local filter_recipe = self:CreateFilterRecipe()
 					if filter_recipe ~= nil and #filter_recipe.ingredients > 0 then
 						self.recipe_popup.max_ingredients_wide = 8
-						self.recipe_popup:ShowPopup(filter_recipe)
+						ShowFilterPopup(self, filter_recipe)
 					end
 				end
 			end
@@ -1031,7 +1169,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 			if GetModConfigData("TAB_RECIPES") then
 				local filter_recipe = self:CreateFilterRecipe()
 				if self.recipe_popup:IsVisible() and #filter_recipe.ingredients > 0 then
-					self.recipe_popup:ShowPopup(filter_recipe)
+					RefreshFilterPopup(self, filter_recipe)
 				end
 			end
 
