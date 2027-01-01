@@ -168,6 +168,8 @@ AddClassPostConstruct("widgets/redux/craftingmenu_details",
 		end
 	end)
 
+local CraftingMenuWidget = require "widgets/redux/craftingmenu_widget"
+
 -- Craft 1 click and favorite sort craft count --
 local function Modded(self, w)
 	if TheInput:IsKeyDown(FN_KEYS) and self.current_filter_name == "FAVORITES" then
@@ -258,288 +260,286 @@ AddClassPostConstruct("widgets/redux/craftingmenu_widget", function(self, owner,
 			end
 		end
 	end
+end)
 
-	local FGCOUNT_OFFSET_X = 0
-	local FGCOUNT_OFFSET_Y = -5
-	local function UpdateFGCount(fgcount, meta)
-		if meta.limitedamount then
-			fgcount:SetString(tostring(meta.limitedamount))
-			local parentwidth, parentheight = fgcount.parent:GetSize()
-			local fgwidth, fgheight = fgcount:GetRegionSize()
-			fgcount:SetPosition((fgwidth - parentwidth) * 0.5 + FGCOUNT_OFFSET_X,
-				(parentheight - fgheight) * 0.5 - FGCOUNT_OFFSET_Y)
-			fgcount:Show()
-		else
-			fgcount:Hide()
+local FGCOUNT_OFFSET_X = 0
+local FGCOUNT_OFFSET_Y = -5
+local function UpdateFGCount(fgcount, meta)
+	if meta.limitedamount then
+		fgcount:SetString(tostring(meta.limitedamount))
+		local parentwidth, parentheight = fgcount.parent:GetSize()
+		local fgwidth, fgheight = fgcount:GetRegionSize()
+		fgcount:SetPosition((fgwidth - parentwidth) * 0.5 + FGCOUNT_OFFSET_X,
+			(parentheight - fgheight) * 0.5 - FGCOUNT_OFFSET_Y)
+		fgcount:Show()
+	else
+		fgcount:Hide()
+	end
+end
+
+-- Overridden on the class, so the vanilla constructor builds this grid right away. Rebuilding it --
+-- in a post construct would drop changes other mods made to recipe_grid (Crafting Visibility) --
+CraftingMenuWidget.MakeRecipeList = function(self, width, height)
+	local cell_size = 60
+	local row_w = cell_size
+	local row_h = cell_size
+	local row_spacing = 6
+	local item_size = 94
+	local atlas = resolvefilepath(CRAFTING_ATLAS)
+
+	local function ScrollWidgetsCtor(context, index)
+		local w = Widget("crafting-cell-" .. index)
+
+		w:SetScale(0.475)
+
+		--------------
+		w.cell_root = w:AddChild(ImageButton(atlas, "slot_frame.tex", "slot_frame_highlight.tex"))
+
+		w.focus_forward = w.cell_root
+		w.cell_root.ongainfocusfn = function()
+			self.recipe_grid:OnWidgetFocus(w)
+			w.cell_root.recipe_held = false
+			w.cell_root.last_recipe_click = nil
+
+			if TheInput:ControllerAttached() then
+				self.details_root:PopulateRecipeDetailPanel(w.data,
+					w.data ~= nil and Profile:GetLastUsedSkinForItem(w.data.recipe.name) or nil)
+			end
+			----------- Edit -----------
+			if GetModConfigData("SUB_INGR") then
+				w.cell_root.sub_ingredients = w.cell_root.parent:AddChild(Widget("sub_ingredients"))
+				w.cell_root.sub_ingredients:MoveToFront()
+				w.cell_root.background = w.cell_root.sub_ingredients:AddChild(ThreeSlice(
+					resolvefilepath("images/crafting_menu.xml"), "popup_end.tex", "popup_short.tex"))
+				if w.data and w.data.recipe then
+					w.cell_root.ingredients = w.cell_root.sub_ingredients:AddChild(CraftingMenuIngredients(self.owner, 4,
+						w.data.recipe, 1.5))
+				end
+				local num_items = w.cell_root.ingredients and tonumber(w.cell_root.ingredients.num_items) or 0
+				w.cell_root.background:ManualFlow(math.min(5, num_items), true)
+
+				local x = w.cell_root.background.startcap:GetPositionXYZ()
+				w.cell_root.sub_ingredients:SetPosition(0, -105)
+				w.cell_root.sub_ingredients:SetScale(1.25)
+				--self:Refresh()
+			end
 		end
+		w.cell_root.onlosefocus = function()
+			if w.cell_root.sub_ingredients ~= nil then
+				w.cell_root.sub_ingredients:Kill()
+				w.cell_root.sub_ingredients = nil
+			end
+		end
+		----------------------
+		w.cell_root:SetWhileDown(function()
+			if w.cell_root.recipe_held then
+				DoRecipeClick(self.owner, w.data.recipe, self.details_root.skins_spinner:GetItem())
+			end
+		end)
+		w.cell_root:SetOnDown(function()
+			if w.cell_root.last_recipe_click and (GetTime() - w.cell_root.last_recipe_click) < 1 then
+				w.cell_root.recipe_held = true
+				w.cell_root.last_recipe_click = nil
+			end
+		end)
+		----------- Edit -----------
+		w.cell_root:SetOnClick(function()
+			Modded(self, w) -- Need add --
+			local is_current = w.data == self.details_root.data
+			if is_current then -- clicking the item when it is already selected will trigger a build
+				local already_buffered = self.owner.replica.builder:IsBuildBuffered(w.data.recipe.name)
+				if not w.cell_root.recipe_held or already_buffered then
+					local stay_open, error_msg = DoRecipeClick(self.owner, w.data.recipe,
+						self.details_root.skins_spinner:GetItem())
+					if not stay_open then
+						self.owner:PushEvent("refreshcrafting") -- this is only really neede for free crafting
+
+						if already_buffered or Profile:GetCraftingMenuBufferedBuildAutoClose() then
+							self.owner.HUD:CloseCrafting()
+							return
+						end
+					end
+					if error_msg and not TheNet:IsServerPaused() then
+						SendRPCToServer(RPC.CannotBuild, error_msg)
+					end
+
+					if stay_open and not already_buffered then
+						w.cell_root.last_recipe_click = GetTime()
+					end
+				end
+			else
+				self.details_root:PopulateRecipeDetailPanel(w.data, Profile:GetLastUsedSkinForItem(w.data.recipe.name))
+				w.cell_root.last_recipe_click = GetTime()
+			end
+
+			w.cell_root.recipe_held = false
+		end)
+		w.cell_root.OnControl = function(_self, control, down)
+			if ImageButton.OnControl(_self, control, down) then return true end
+
+			if not _self.focus then
+				return false
+			end
+
+			if down and not _self.down then
+				if control == CONTROL_MENU_MISC_1 then
+					if self.crafting_hud.pinbar ~= nil then
+						local slot = self.crafting_hud.pinbar:FindFirstUnpinnedSlot()
+						if slot ~= nil then
+							slot:SetFocus()
+							slot.craft_button:OnControl(control, down)
+							return true
+						else
+							slot = self.crafting_hud.pinbar:GetFirstButton()
+							if slot ~= nil then
+								TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
+								slot:SetFocus()
+								return true
+							end
+						end
+					end
+				elseif control == CONTROL_MENU_MISC_2 then
+					local fav_button = self.details_root.fav_button
+					if fav_button ~= nil and fav_button.onclick ~= nil then
+						TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
+						fav_button.onclick()
+						return true
+					end
+				end
+			end
+		end
+
+		----------------
+		w.bg = w.cell_root:AddChild(Image(atlas, "slot_bg.tex"))
+		w.item_img = w.bg:AddChild(Image("images/global.xml", "square.tex"))
+		w.fg = w.bg:AddChild(Image("images/global.xml", "square.tex"))
+		w.fgcount = w.item_img:AddChild(Text(NUMBERFONT, 32))
+		w.fgcount:Hide()
+		w.bg:MoveToBack()
+
+		if GetModConfigData("CRAFT_COUNT") then
+			w.numtogive = w.bg:AddChild(Text(UIFONT, 45, "", UICOLOURS.GOLD_UNIMPORTANT))
+			w.numtogive:SetPosition(25, -25)
+			w.numtogive:Hide()
+		end
+
+		return w
 	end
 
-	self.MakeRecipeList = function(self, width, height)
-		local cell_size = 60
-		local row_w = cell_size
-		local row_h = cell_size
-		local row_spacing = 6
-		local item_size = 94
-		local atlas = resolvefilepath(CRAFTING_ATLAS)
-
-		local function ScrollWidgetsCtor(context, index)
-			local w = Widget("crafting-cell-" .. index)
-
-			w:SetScale(0.475)
-
-			--------------
-			w.cell_root = w:AddChild(ImageButton(atlas, "slot_frame.tex", "slot_frame_highlight.tex"))
-
-			w.focus_forward = w.cell_root
-			w.cell_root.ongainfocusfn = function()
-				self.recipe_grid:OnWidgetFocus(w)
-				w.cell_root.recipe_held = false
-				w.cell_root.last_recipe_click = nil
-
-				if TheInput:ControllerAttached() then
-					self.details_root:PopulateRecipeDetailPanel(w.data,
-						w.data ~= nil and Profile:GetLastUsedSkinForItem(w.data.recipe.name) or nil)
-				end
-				----------- Edit -----------
-				if GetModConfigData("SUB_INGR") then
-					w.cell_root.sub_ingredients = w.cell_root.parent:AddChild(Widget("sub_ingredients"))
-					w.cell_root.sub_ingredients:MoveToFront()
-					w.cell_root.background = w.cell_root.sub_ingredients:AddChild(ThreeSlice(
-						resolvefilepath("images/crafting_menu.xml"), "popup_end.tex", "popup_short.tex"))
-					if w.data and w.data.recipe then
-						w.cell_root.ingredients = w.cell_root.sub_ingredients:AddChild(CraftingMenuIngredients(self.owner, 4,
-							w.data.recipe, 1.5))
-					end
-					local num_items = w.cell_root.ingredients and tonumber(w.cell_root.ingredients.num_items) or 0
-					w.cell_root.background:ManualFlow(math.min(5, num_items), true)
-
-					local x = w.cell_root.background.startcap:GetPositionXYZ()
-					w.cell_root.sub_ingredients:SetPosition(0, -105)
-					w.cell_root.sub_ingredients:SetScale(1.25)
-					--self:Refresh()
+	local function ScrollWidgetSetData(context, widget, data, index)
+		if data ~= nil and data.recipe ~= nil and data.meta ~= nil then
+			if widget.data ~= nil then
+				if widget.data.recipe ~= data.recipe then
+					widget.cell_root.recipe_held = false
+					widget.cell_root.last_recipe_click = nil
 				end
 			end
-			w.cell_root.onlosefocus = function()
-				if w.cell_root.sub_ingredients ~= nil then
-					w.cell_root.sub_ingredients:Kill()
-					w.cell_root.sub_ingredients = nil
-				end
-			end
-			----------------------
-			w.cell_root:SetWhileDown(function()
-				if w.cell_root.recipe_held then
-					DoRecipeClick(self.owner, w.data.recipe, self.details_root.skins_spinner:GetItem())
-				end
-			end)
-			w.cell_root:SetOnDown(function()
-				if w.cell_root.last_recipe_click and (GetTime() - w.cell_root.last_recipe_click) < 1 then
-					w.cell_root.recipe_held = true
-					w.cell_root.last_recipe_click = nil
-				end
-			end)
+
+			local recipe = data.recipe
+			local meta = data.meta
+
+			widget.cell_root:Show()
 			----------- Edit -----------
-			w.cell_root:SetOnClick(function()
-				Modded(self, w) -- Need add --
-				local is_current = w.data == self.details_root.data
-				if is_current then -- clicking the item when it is already selected will trigger a build
-					local already_buffered = self.owner.replica.builder:IsBuildBuffered(w.data.recipe.name)
-					if not w.cell_root.recipe_held or already_buffered then
-						local stay_open, error_msg = DoRecipeClick(self.owner, w.data.recipe,
-							self.details_root.skins_spinner:GetItem())
-						if not stay_open then
-							self.owner:PushEvent("refreshcrafting") -- this is only really neede for free crafting
-
-							if already_buffered or Profile:GetCraftingMenuBufferedBuildAutoClose() then
-								self.owner.HUD:CloseCrafting()
-								return
-							end
-						end
-						if error_msg and not TheNet:IsServerPaused() then
-							SendRPCToServer(RPC.CannotBuild, error_msg)
-						end
-
-						if stay_open and not already_buffered then
-							w.cell_root.last_recipe_click = GetTime()
-						end
-					end
-				else
-					self.details_root:PopulateRecipeDetailPanel(w.data, Profile:GetLastUsedSkinForItem(w.data.recipe.name))
-					w.cell_root.last_recipe_click = GetTime()
-				end
-
-				w.cell_root.recipe_held = false
-			end)
-			w.cell_root.OnControl = function(_self, control, down)
-				if ImageButton.OnControl(_self, control, down) then return true end
-
-				if not _self.focus then
-					return false
-				end
-
-				if down and not _self.down then
-					if control == CONTROL_MENU_MISC_1 then
-						if self.crafting_hud.pinbar ~= nil then
-							local slot = self.crafting_hud.pinbar:FindFirstUnpinnedSlot()
-							if slot ~= nil then
-								slot:SetFocus()
-								slot.craft_button:OnControl(control, down)
-								return true
-							else
-								slot = self.crafting_hud.pinbar:GetFirstButton()
-								if slot ~= nil then
-									TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
-									slot:SetFocus()
-									return true
-								end
-							end
-						end
-					elseif control == CONTROL_MENU_MISC_2 then
-						local fav_button = self.details_root.fav_button
-						if fav_button ~= nil and fav_button.onclick ~= nil then
-							TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
-							fav_button.onclick()
-							return true
-						end
-					end
+			local skin_name
+			if GetModConfigData("CRAFT_SKIN") then
+				local last_skin = Profile:GetLastUsedSkinForItem(recipe.name)
+				if last_skin ~= nil and TheInventory:CheckOwnership(last_skin) then
+					skin_name = last_skin
 				end
 			end
-
-			----------------
-			w.bg = w.cell_root:AddChild(Image(atlas, "slot_bg.tex"))
-			w.item_img = w.bg:AddChild(Image("images/global.xml", "square.tex"))
-			w.fg = w.bg:AddChild(Image("images/global.xml", "square.tex"))
-			w.fgcount = w.item_img:AddChild(Text(NUMBERFONT, 32))
-			w.fgcount:Hide()
-			w.bg:MoveToBack()
 
 			if GetModConfigData("CRAFT_COUNT") then
-				w.numtogive = w.bg:AddChild(Text(UIFONT, 45, "", UICOLOURS.GOLD_UNIMPORTANT))
-				w.numtogive:SetPosition(25, -25)
-				w.numtogive:Hide()
-			end
-
-			return w
-		end
-
-		local function ScrollWidgetSetData(context, widget, data, index)
-			if data ~= nil and data.recipe ~= nil and data.meta ~= nil then
-				if widget.data ~= nil then
-					if widget.data.recipe ~= data.recipe then
-						widget.cell_root.recipe_held = false
-						widget.cell_root.last_recipe_click = nil
-					end
-				end
-
-				local recipe = data.recipe
-				local meta = data.meta
-
-				widget.cell_root:Show()
-				----------- Edit -----------
-				local skin_name
-				if GetModConfigData("CRAFT_SKIN") then
-					local last_skin = Profile:GetLastUsedSkinForItem(recipe.name)
-					if last_skin ~= nil and TheInventory:CheckOwnership(last_skin) then
-						skin_name = last_skin
-					end
-				end
-
-				if GetModConfigData("CRAFT_COUNT") then
-					if data.recipe.numtogive ~= nil and data.recipe.numtogive > 1 then
-						widget.numtogive:SetString("x" .. data.recipe.numtogive)
-						widget.numtogive:Show()
-					else
-						widget.numtogive:SetString("")
-						widget.numtogive:Hide()
-					end
-				end
-				----------------------------
-
-				local tint = 1
-
-				if meta.build_state == "buffered" then
-					widget.bg:SetTexture(atlas, "slot_bg_buffered.tex")
-					widget.fg:Hide()
-					UpdateFGCount(widget.fgcount, meta)
-				elseif meta.build_state == "prototype" and meta.can_build then
-					widget.bg:SetTexture(atlas, "slot_bg_prototype.tex")
-					widget.fg:SetTexture(atlas, "slot_fg_prototype.tex")
-					widget.fg:Show()
-					widget.fgcount:Hide()
-				elseif meta.can_build then
-					widget.bg:SetTexture(atlas, "slot_bg.tex")
-					widget.fg:Hide()
-					UpdateFGCount(widget.fgcount, meta)
-				elseif meta.build_state == "hint" then
-					widget.bg:SetTexture(atlas, "slot_bg_missing_mats.tex")
-					tint = .7
-					widget.fg:SetTexture(atlas, "slot_fg_lock.tex")
-					widget.fg:Show()
-					widget.fgcount:Hide()
-				elseif meta.build_state == "no_ingredients" or meta.build_state == "prototype" then
-					widget.bg:SetTexture(atlas, "slot_bg_missing_mats.tex")
-					tint = .7
-					widget.fg:Hide()
-					UpdateFGCount(widget.fgcount, meta)
+				if data.recipe.numtogive ~= nil and data.recipe.numtogive > 1 then
+					widget.numtogive:SetString("x" .. data.recipe.numtogive)
+					widget.numtogive:Show()
 				else
-					widget.bg:SetTexture(atlas, "slot_bg_missing_mats.tex")
-					tint = .7
-					widget.fg:SetTexture(atlas, "slot_fg_lock.tex")
-					widget.fg:Show()
-					widget.fgcount:Hide()
+					widget.numtogive:SetString("")
+					widget.numtogive:Hide()
 				end
+			end
+			----------------------------
 
-				RecipeTile.sSetImageFromRecipe(widget.item_img, recipe, skin_name, tint)
-				widget.item_img:ScaleToSize(item_size, item_size)
+			local tint = 1
 
-				widget:Enable()
+			if meta.build_state == "buffered" then
+				widget.bg:SetTexture(atlas, "slot_bg_buffered.tex")
+				widget.fg:Hide()
+				UpdateFGCount(widget.fgcount, meta)
+			elseif meta.build_state == "prototype" and meta.can_build then
+				widget.bg:SetTexture(atlas, "slot_bg_prototype.tex")
+				widget.fg:SetTexture(atlas, "slot_fg_prototype.tex")
+				widget.fg:Show()
+				widget.fgcount:Hide()
+			elseif meta.can_build then
+				widget.bg:SetTexture(atlas, "slot_bg.tex")
+				widget.fg:Hide()
+				UpdateFGCount(widget.fgcount, meta)
+			elseif meta.build_state == "hint" then
+				widget.bg:SetTexture(atlas, "slot_bg_missing_mats.tex")
+				tint = .7
+				widget.fg:SetTexture(atlas, "slot_fg_lock.tex")
+				widget.fg:Show()
+				widget.fgcount:Hide()
+			elseif meta.build_state == "no_ingredients" or meta.build_state == "prototype" then
+				widget.bg:SetTexture(atlas, "slot_bg_missing_mats.tex")
+				tint = .7
+				widget.fg:Hide()
+				UpdateFGCount(widget.fgcount, meta)
 			else
-				widget:Disable()
-				widget.cell_root:Hide()
+				widget.bg:SetTexture(atlas, "slot_bg_missing_mats.tex")
+				tint = .7
+				widget.fg:SetTexture(atlas, "slot_fg_lock.tex")
+				widget.fg:Show()
+				widget.fgcount:Hide()
 			end
 
-			widget.data = data
+			RecipeTile.sSetImageFromRecipe(widget.item_img, recipe, skin_name, tint)
+			widget.item_img:ScaleToSize(item_size, item_size)
+
+			widget:Enable()
+		else
+			widget:Disable()
+			widget.cell_root:Hide()
 		end
 
-		local size = GetModConfigData("COMP_CM") and { 0.25, 4, 5 } or { 0.5, 3, 7 }
-
-		local grid = TEMPLATES.ScrollingGrid(
-			{},
-			{
-				context                 = {},
-				widget_width            = row_w + row_spacing,
-				widget_height           = row_h + row_spacing,
-				peek_percent            = size[1],
-				num_visible_rows        = size[2],
-				num_columns             = size[3],
-				item_ctor_fn            = ScrollWidgetsCtor,
-				apply_fn                = ScrollWidgetSetData,
-				scrollbar_offset        = 7,
-				scrollbar_height_offset = -50
-			})
-
-
-		grid.up_button:SetTextures(atlas, "scrollbar_arrow_up.tex", "scrollbar_arrow_up_hl.tex")
-		grid.up_button:SetScale(0.4)
-
-		grid.down_button:SetTextures(atlas, "scrollbar_arrow_down.tex", "scrollbar_arrow_down_hl.tex")
-		grid.down_button:SetScale(0.4)
-
-		grid.scroll_bar_line:SetTexture(atlas, "scrollbar_bar.tex")
-		grid.scroll_bar_line:ScaleToSize(11, grid.scrollbar_height - 15)
-
-		grid.position_marker:SetTextures(atlas, "scrollbar_handle.tex")
-		grid.position_marker.image:SetTexture(atlas, "scrollbar_handle.tex")
-		grid.position_marker:SetScale(.3)
-
-		grid.custom_focus_check = function() return self.focus end
-
-		return grid
+		widget.data = data
 	end
-	if not GetModConfigData("COMP_CM") then
-		self.frame:KillAllChildren()
-		self.frame = self.root:AddChild(self:MakeFrame(500, height))
-	end
-end)
+
+	local size = GetModConfigData("COMP_CM") and { 0.25, 4, 5 } or { 0.5, 3, 7 }
+
+	local grid = TEMPLATES.ScrollingGrid(
+		{},
+		{
+			context                 = {},
+			widget_width            = row_w + row_spacing,
+			widget_height           = row_h + row_spacing,
+			peek_percent            = size[1],
+			num_visible_rows        = size[2],
+			num_columns             = size[3],
+			item_ctor_fn            = ScrollWidgetsCtor,
+			apply_fn                = ScrollWidgetSetData,
+			scrollbar_offset        = 7,
+			scrollbar_height_offset = -50
+		})
+
+
+	grid.up_button:SetTextures(atlas, "scrollbar_arrow_up.tex", "scrollbar_arrow_up_hl.tex")
+	grid.up_button:SetScale(0.4)
+
+	grid.down_button:SetTextures(atlas, "scrollbar_arrow_down.tex", "scrollbar_arrow_down_hl.tex")
+	grid.down_button:SetScale(0.4)
+
+	grid.scroll_bar_line:SetTexture(atlas, "scrollbar_bar.tex")
+	grid.scroll_bar_line:ScaleToSize(11, grid.scrollbar_height - 15)
+
+	grid.position_marker:SetTextures(atlas, "scrollbar_handle.tex")
+	grid.position_marker.image:SetTexture(atlas, "scrollbar_handle.tex")
+	grid.position_marker:SetScale(.3)
+
+	grid.custom_focus_check = function() return self.focus end
+
+	return grid
+end
 
 --- Ing quick craft ---
 --- Thanks a lot for the first base code Zaptrap --
@@ -979,6 +979,14 @@ end)
 
 -- Tabs client_only port --
 AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner, craftingmenu, slot_num, pin_data)
+	-- Crafting Visibility keeps refreshing every pin slot ever created, even killed ones (the pin bar --
+	-- is rebuilt by FIX_PINBAR). Without a recipe there is nothing to refresh, so it skips them --
+	local _Kill = self.Kill
+	self.Kill = function(self)
+		self.recipe_name = nil
+		_Kill(self)
+	end
+
 	if GetModConfigData("CRAFT_COUNT") then
 		self.item_img.numtogive = self.item_img:AddChild(Text(UIFONT, 35, "", UICOLOURS.GOLD_UNIMPORTANT))
 		self.item_img.numtogive:SetPosition(25, -25)
@@ -1236,7 +1244,6 @@ end)
 
 -- Compact menu --
 local CraftingMenuDetails = require "widgets/redux/craftingmenu_details"
-local CraftingMenuWidget = require "widgets/redux/craftingmenu_widget"
 local CraftingMenuPinBar = require "widgets/redux/craftingmenu_pinbar"
 
 local HEIGHT = GetModConfigData("COMP_CM") and 650 or 600
@@ -1258,244 +1265,241 @@ AddClassPostConstruct("widgets/redux/craftingmenu_widget", function(self, owner,
 		end
 		return _RefreshCraftingHelpText(self, controller_id)
 	end
+end)
 
-	if GetModConfigData("COMP_CM") then
-		self.UpdateEventButtonLayout = function(self)
-			local is_event_layout = self.event_layout
-			self.event_layout = self.special_event_filter.num_can_build ~= nil and self.special_event_filter.num_can_build > 0 or
-					self.special_event_filter.has_unlocked or false
+-- Overridden on the class for the same reason as MakeRecipeList --
+if GetModConfigData("COMP_CM") then
+	CraftingMenuWidget.UpdateEventButtonLayout = function(self)
+		local is_event_layout = self.event_layout
+		self.event_layout = self.special_event_filter.num_can_build ~= nil and self.special_event_filter.num_can_build > 0 or
+				self.special_event_filter.has_unlocked or false
 
-			if is_event_layout ~= self.event_layout then
-				if self.event_layout then
-					self.special_event_filter:Show()
-					self.special_event_filter:SetHoverText(GetActiveSpecialEventCount() == 1 and
-						STRINGS.UI.SPECIAL_EVENT_NAMES[string.upper(GetFirstActiveSpecialEvent())] or
-						STRINGS.UI.SPECIAL_EVENT_NAMES.MULTIPLE_EVENTS)
+		if is_event_layout ~= self.event_layout then
+			if self.event_layout then
+				self.special_event_filter:Show()
+				self.special_event_filter:SetHoverText(GetActiveSpecialEventCount() == 1 and
+					STRINGS.UI.SPECIAL_EVENT_NAMES[string.upper(GetFirstActiveSpecialEvent())] or
+					STRINGS.UI.SPECIAL_EVENT_NAMES.MULTIPLE_EVENTS)
 
-					local pt = self.crafting_station_filter:GetPosition()
-					self.crafting_station_filter:SetPosition(
-						self.grid_left + self.grid_button_space + (self.event_layout and self.grid_button_space or 0), pt.y)
+				local pt = self.crafting_station_filter:GetPosition()
+				self.crafting_station_filter:SetPosition(
+					self.grid_left + self.grid_button_space + (self.event_layout and self.grid_button_space or 0), pt.y)
 
-					self.search_box.textbox_root.textbox_bg:ScaleToSize(self.grid_button_space * 3.5, SEARCH_BOX_HEIGHT)
-					self.search_box.textbox_root.textbox:SetRegionSize(self.grid_button_space * 3.5 - 30, SEARCH_BOX_HEIGHT)
-				else
-					self.special_event_filter:Hide()
+				self.search_box.textbox_root.textbox_bg:ScaleToSize(self.grid_button_space * 3.5, SEARCH_BOX_HEIGHT)
+				self.search_box.textbox_root.textbox:SetRegionSize(self.grid_button_space * 3.5 - 30, SEARCH_BOX_HEIGHT)
+			else
+				self.special_event_filter:Hide()
 
-					local pt = self.crafting_station_filter:GetPosition()
-					self.crafting_station_filter:SetPosition(self.grid_left + self.grid_button_space, pt.y)
+				local pt = self.crafting_station_filter:GetPosition()
+				self.crafting_station_filter:SetPosition(self.grid_left + self.grid_button_space, pt.y)
 
-					self.search_box.textbox_root.textbox_bg:ScaleToSize(self.grid_button_space * 4, SEARCH_BOX_HEIGHT)
-					self.search_box.textbox_root.textbox:SetRegionSize(self.grid_button_space * 4 - 30, SEARCH_BOX_HEIGHT)
-				end
+				self.search_box.textbox_root.textbox_bg:ScaleToSize(self.grid_button_space * 4, SEARCH_BOX_HEIGHT)
+				self.search_box.textbox_root.textbox:SetRegionSize(self.grid_button_space * 4 - 30, SEARCH_BOX_HEIGHT)
 			end
 		end
+	end
 
-		self.MakeFrame = function(self, width, height)
-			local w = Widget("crafting_menu_frame")
+	CraftingMenuWidget.MakeFrame = function(self, width, height)
+		width = 350 -- the vanilla constructor always passes 500
+		local w = Widget("crafting_menu_frame")
 
-			local atlas = resolvefilepath(CRAFTING_ATLAS)
+		local atlas = resolvefilepath(CRAFTING_ATLAS)
 
-			self.filter_panel = w:AddChild(self:MakeFilterPanel(width + 17))
-			local filters_height = self.filter_panel.panel_height --147
+		self.filter_panel = w:AddChild(self:MakeFilterPanel(width + 17))
+		local filters_height = self.filter_panel.panel_height --147
 
-			height = height + math.max(filters_height - 147, 0)
+		height = height + math.max(filters_height - 147, 0)
 
-			local fill = w:AddChild(Image(atlas, "backing.tex"))
-			fill:ScaleToSize(width + 10, height + 12, 6)
-			fill:SetTint(1, 1, 1, 0.5)
+		local fill = w:AddChild(Image(atlas, "backing.tex"))
+		fill:ScaleToSize(width + 10, height + 12, 6)
+		fill:SetTint(1, 1, 1, 0.5)
 
-			local left = w:AddChild(Image(atlas, "side.tex"))
-			left:SetPosition(-width / 2 - 8, 1)
-			left:ScaleToSize(-26, -(height - 20))
+		local left = w:AddChild(Image(atlas, "side.tex"))
+		left:SetPosition(-width / 2 - 8, 1)
+		left:ScaleToSize(-26, -(height - 20))
 
-			local right = w:AddChild(Image(atlas, "side.tex"))
-			right:SetPosition(width / 2 + 8, 1)
-			right:ScaleToSize(26, height - 20)
-			right:SetClickable(false)
+		local right = w:AddChild(Image(atlas, "side.tex"))
+		right:SetPosition(width / 2 + 8, 1)
+		right:ScaleToSize(26, height - 20)
+		right:SetClickable(false)
 
-			local top = w:AddChild(Image(atlas, "top.tex"))
-			top:SetPosition(0, height / 2 + 10)
-			top:ScaleToSize(375, 38)
+		local top = w:AddChild(Image(atlas, "top.tex"))
+		top:SetPosition(0, height / 2 + 10)
+		top:ScaleToSize(375, 38)
 
-			local bottom = w:AddChild(Image(atlas, "bottom.tex"))
-			bottom:SetPosition(0, -height / 2 - 8)
-			bottom:ScaleToSize(375, 38)
-			bottom:SetClickable(false)
+		local bottom = w:AddChild(Image(atlas, "bottom.tex"))
+		bottom:SetPosition(0, -height / 2 - 8)
+		bottom:ScaleToSize(375, 38)
+		bottom:SetClickable(false)
 
-			----------------
-			self.filter_panel:SetPosition(0, height / 2 - 20)
-			self.filter_panel:MoveToFront()
+		----------------
+		self.filter_panel:SetPosition(0, height / 2 - 20)
+		self.filter_panel:MoveToFront()
 
-			self.recipe_grid = w:AddChild(self:MakeRecipeList(width, height - filters_height))
-			local grid_w, grid_h = self.recipe_grid:GetScrollRegionSize()
-			self.recipe_grid:SetPosition(-2, height / 2 - filters_height - grid_h / 2)
+		self.recipe_grid = w:AddChild(self:MakeRecipeList(width, height - filters_height))
+		local grid_w, grid_h = self.recipe_grid:GetScrollRegionSize()
+		self.recipe_grid:SetPosition(-2, height / 2 - filters_height - grid_h / 2)
 
-			self.no_recipes_msg = w:AddChild(Text(UIFONT, 30, STRINGS.UI.CRAFTING_MENU.NO_ITEMS, UICOLOURS.GOLD_UNIMPORTANT))
-			self.no_recipes_msg:SetPosition(-2, height / 2 - filters_height - grid_h / 2)
-			self.no_recipes_msg:Hide()
+		self.no_recipes_msg = w:AddChild(Text(UIFONT, 30, STRINGS.UI.CRAFTING_MENU.NO_ITEMS, UICOLOURS.GOLD_UNIMPORTANT))
+		self.no_recipes_msg:SetPosition(-2, height / 2 - filters_height - grid_h / 2)
+		self.no_recipes_msg:Hide()
 
-			----------------
+		----------------
 
-			self.itemlist_split = w:AddChild(Image(atlas, "horizontal_bar.tex"))
-			self.itemlist_split:SetPosition(0, height / 2 - filters_height)
-			self.itemlist_split:ScaleToSize(351, 15)
+		self.itemlist_split = w:AddChild(Image(atlas, "horizontal_bar.tex"))
+		self.itemlist_split:SetPosition(0, height / 2 - filters_height)
+		self.itemlist_split:ScaleToSize(351, 15)
 
-			self.itemlist_split2 = w:AddChild(Image(atlas, "horizontal_bar.tex"))
-			self.itemlist_split2:SetPosition(0, height / 2 - filters_height - grid_h - 2)
-			self.itemlist_split2:ScaleToSize(351, 15)
+		self.itemlist_split2 = w:AddChild(Image(atlas, "horizontal_bar.tex"))
+		self.itemlist_split2:SetPosition(0, height / 2 - filters_height - grid_h - 2)
+		self.itemlist_split2:ScaleToSize(351, 15)
 
-			----------------
+		----------------
 
-			self.details_root = w:AddChild(CraftingMenuDetails(self.owner, self, width - 20 * 2, height - 20 * 2))
-			self.details_root:SetPosition(0, height / 2 - filters_height - grid_h - 10)
+		self.details_root = w:AddChild(CraftingMenuDetails(self.owner, self, width - 20 * 2, height - 20 * 2))
+		self.details_root:SetPosition(0, height / 2 - filters_height - grid_h - 10)
 
-			self.nav_hint = w:AddChild(Text(BODYTEXTFONT, 26))
-			self.nav_hint:SetPosition(0, -height / 2 - 30)
+		self.nav_hint = w:AddChild(Text(BODYTEXTFONT, 26))
+		self.nav_hint:SetPosition(0, -height / 2 - 30)
 
-			----------------
+		----------------
 
-			self.recipe_grid:MoveToFront()
+		self.recipe_grid:MoveToFront()
 
-			fill:MoveToBack()
-			return w
-		end
+		fill:MoveToBack()
+		return w
+	end
 
-		self.MakeFilterPanel = function(self, width)
-			width = width - 40
-			local button_size = 38
-			local grid_button_space = button_size + 5
-			local grid_buttons_wide = math.floor(width / (button_size + 1))
-			local grid_left = -grid_button_space * grid_buttons_wide / 2 + grid_button_space / 2
+	CraftingMenuWidget.MakeFilterPanel = function(self, width)
+		width = width - 40
+		local button_size = 38
+		local grid_button_space = button_size + 5
+		local grid_buttons_wide = math.floor(width / (button_size + 1))
+		local grid_left = -grid_button_space * grid_buttons_wide / 2 + grid_button_space / 2
 
-			self.grid_button_space = grid_button_space
-			self.grid_left = grid_left
+		self.grid_button_space = grid_button_space
+		self.grid_left = grid_left
 
-			local w = Widget("FilterPanel")
+		local w = Widget("FilterPanel")
 
-			self.top_row_widgets = {}
+		self.top_row_widgets = {}
 
-			local y = -2
+		local y = -2
 
-			-- favorites filter button
-			local favorites_filter = w:AddChild(self:MakeFilterButton(CRAFTING_FILTERS.FAVORITES, button_size))
-			favorites_filter:SetPosition(grid_left, y)
-			self.filter_buttons[CRAFTING_FILTERS.FAVORITES.name] = favorites_filter
-			self.favorites_filter = favorites_filter
-			table.insert(self.top_row_widgets, favorites_filter)
+		-- favorites filter button
+		local favorites_filter = w:AddChild(self:MakeFilterButton(CRAFTING_FILTERS.FAVORITES, button_size))
+		favorites_filter:SetPosition(grid_left, y)
+		self.filter_buttons[CRAFTING_FILTERS.FAVORITES.name] = favorites_filter
+		self.favorites_filter = favorites_filter
+		table.insert(self.top_row_widgets, favorites_filter)
 
-			self.event_layout = IsAnySpecialEventActive()
+		self.event_layout = IsAnySpecialEventActive()
 
-			-- special_event_filter
-			local special_event_filter = w:AddChild(self:MakeFilterButton(CRAFTING_FILTERS.SPECIAL_EVENT, button_size))
-			special_event_filter:SetPosition(grid_left + grid_button_space, y)
-			self.filter_buttons[CRAFTING_FILTERS.SPECIAL_EVENT.name] = special_event_filter
-			special_event_filter:Hide()
-			self.special_event_filter = special_event_filter
-			table.insert(self.top_row_widgets, special_event_filter)
+		-- special_event_filter
+		local special_event_filter = w:AddChild(self:MakeFilterButton(CRAFTING_FILTERS.SPECIAL_EVENT, button_size))
+		special_event_filter:SetPosition(grid_left + grid_button_space, y)
+		self.filter_buttons[CRAFTING_FILTERS.SPECIAL_EVENT.name] = special_event_filter
+		special_event_filter:Hide()
+		self.special_event_filter = special_event_filter
+		table.insert(self.top_row_widgets, special_event_filter)
 
-			-- station filter button
-			local filter_station = w:AddChild(self:MakeFilterButton(CRAFTING_FILTERS.CRAFTING_STATION, button_size))
-			filter_station:SetPosition(grid_left + grid_button_space, y)
-			self.filter_buttons[CRAFTING_FILTERS.CRAFTING_STATION.name] = filter_station
-			self.crafting_station_filter = filter_station
-			table.insert(self.top_row_widgets, filter_station)
+		-- station filter button
+		local filter_station = w:AddChild(self:MakeFilterButton(CRAFTING_FILTERS.CRAFTING_STATION, button_size))
+		filter_station:SetPosition(grid_left + grid_button_space, y)
+		self.filter_buttons[CRAFTING_FILTERS.CRAFTING_STATION.name] = filter_station
+		self.crafting_station_filter = filter_station
+		table.insert(self.top_row_widgets, filter_station)
 
-			-- search bar
-			self.search_box = w:AddChild(self:MakeSearchBox(grid_button_space * 4, SEARCH_BOX_HEIGHT))
-			self.search_box:SetPosition(0, y)
-			table.insert(self.top_row_widgets, self.search_box)
+		-- search bar
+		self.search_box = w:AddChild(self:MakeSearchBox(grid_button_space * 4, SEARCH_BOX_HEIGHT))
+		self.search_box:SetPosition(0, y)
+		table.insert(self.top_row_widgets, self.search_box)
 
-			-- modded items filter button
-			local filter_mods = w:AddChild(self:MakeFilterButton(CRAFTING_FILTERS.MODS, button_size))
-			filter_mods:SetPosition(grid_left + grid_button_space * 6, y)
-			self.filter_buttons[CRAFTING_FILTERS.MODS.name] = filter_mods
-			self.mods_filter = filter_mods
-			table.insert(self.top_row_widgets, filter_mods)
+		-- modded items filter button
+		local filter_mods = w:AddChild(self:MakeFilterButton(CRAFTING_FILTERS.MODS, button_size))
+		filter_mods:SetPosition(grid_left + grid_button_space * 6, y)
+		self.filter_buttons[CRAFTING_FILTERS.MODS.name] = filter_mods
+		self.mods_filter = filter_mods
+		table.insert(self.top_row_widgets, filter_mods)
 
-			-- sort button
-			self.sort_button = w:AddChild(self:AddSorter())
-			self.sort_button:SetPosition(grid_left + grid_button_space * 7, y)
-			table.insert(self.top_row_widgets, self.sort_button)
+		-- sort button
+		self.sort_button = w:AddChild(self:AddSorter())
+		self.sort_button:SetPosition(grid_left + grid_button_space * 7, y)
+		table.insert(self.top_row_widgets, self.sort_button)
 
-			y = y - button_size / 2
+		y = y - button_size / 2
 
-			self:UpdateEventButtonLayout()
+		self:UpdateEventButtonLayout()
 
-			-- Divider
-			y = y - 5
-			local line_height = 4
-			local line = w:AddChild(Image("images/ui.xml", "line_horizontal_white.tex"))
-			line:SetPosition(0, y - line_height / 2)
-			line:SetTint(unpack(BROWN))
-			line:ScaleToSize(width, line_height)
-			line:MoveToBack()
-			y = y - line_height
+		-- Divider
+		y = y - 5
+		local line_height = 4
+		local line = w:AddChild(Image("images/ui.xml", "line_horizontal_white.tex"))
+		line:SetPosition(0, y - line_height / 2)
+		line:SetTint(unpack(BROWN))
+		line:ScaleToSize(width, line_height)
+		line:MoveToBack()
+		y = y - line_height
 
-			-- grid
-			y = y - 8 - 17
-			local filter_grid = w:AddChild(Grid())
-			filter_grid:SetLooping(false, false)
+		-- grid
+		y = y - 8 - 17
+		local filter_grid = w:AddChild(Grid())
+		filter_grid:SetLooping(false, false)
 
-			local widgets = {}
-			for i, filter_def in ipairs(CRAFTING_FILTER_DEFS) do
-				if not filter_def.custom_pos and (filter_def ~= CRAFTING_FILTERS.MODS or #filter_def.recipes > 0) then
-					local w = self:MakeFilterButton(filter_def, button_size)
+		local widgets = {}
+		for i, filter_def in ipairs(CRAFTING_FILTER_DEFS) do
+			if not filter_def.custom_pos and (filter_def ~= CRAFTING_FILTERS.MODS or #filter_def.recipes > 0) then
+				local w = self:MakeFilterButton(filter_def, button_size)
 
-					w.button.OnControl = function(_self, control, down)
-						if ImageButton.OnControl(_self, control, down) then return true end
+				w.button.OnControl = function(_self, control, down)
+					if ImageButton.OnControl(_self, control, down) then return true end
 
-						if not _self.focus then
-							return false
-						end
+					if not _self.focus then
+						return false
+					end
 
-						if down and not _self.down then
-							if control == CONTROL_MENU_MISC_1 then
-								if self.crafting_hud.pinbar ~= nil then
-									local slot = self.crafting_hud.pinbar:FindFirstUnpinnedSlot()
+					if down and not _self.down then
+						if control == CONTROL_MENU_MISC_1 then
+							if self.crafting_hud.pinbar ~= nil then
+								local slot = self.crafting_hud.pinbar:FindFirstUnpinnedSlot()
+								if slot ~= nil then
+									slot:SetFocus()
+									slot.craft_button:OnControl(control, down)
+									return true
+								else
+									slot = self.crafting_hud.pinbar:GetFirstButton()
 									if slot ~= nil then
+										TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
 										slot:SetFocus()
-										slot.craft_button:OnControl(control, down)
 										return true
-									else
-										slot = self.crafting_hud.pinbar:GetFirstButton()
-										if slot ~= nil then
-											TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
-											slot:SetFocus()
-											return true
-										end
 									end
 								end
 							end
 						end
 					end
-					self.filter_buttons[filter_def.name] = w
-					table.insert(widgets, w)
 				end
+				self.filter_buttons[filter_def.name] = w
+				table.insert(widgets, w)
 			end
-			filter_grid:FillGrid(grid_buttons_wide, grid_button_space, grid_button_space, widgets)
-			filter_grid:SetPosition(grid_left, y)
-
-			y = y - grid_button_space * filter_grid.num_rows - 6
-
-			w.filter_grid = filter_grid
-			w.focus_forward = filter_grid
-
-			w:SetOnGainFocus(function()
-				if TheInput:ControllerAttached() then
-					self:PopulateRecipeDetailPanel(nil, nil)
-				end
-			end)
-			w.panel_height = math.abs(y)
-
-			return w
 		end
+		filter_grid:FillGrid(grid_buttons_wide, grid_button_space, grid_button_space, widgets)
+		filter_grid:SetPosition(grid_left, y)
 
-		self.frame:KillAllChildren()
-		self.frame = self.root:AddChild(self:MakeFrame(350, height))
+		y = y - grid_button_space * filter_grid.num_rows - 6
 
-		self.focus_forward = self.filter_panel.filter_grid
+		w.filter_grid = filter_grid
+		w.focus_forward = filter_grid
+
+		w:SetOnGainFocus(function()
+			if TheInput:ControllerAttached() then
+				self:PopulateRecipeDetailPanel(nil, nil)
+			end
+		end)
+		w.panel_height = math.abs(y)
+
+		return w
 	end
-end)
+end
 
 AddClassPostConstruct("widgets/redux/craftingmenu_hud", function(self, owner, is_left_aligned)
 	if GetModConfigData("COMP_CM") then
