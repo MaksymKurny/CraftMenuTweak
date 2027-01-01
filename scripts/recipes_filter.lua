@@ -1,5 +1,4 @@
 local size = GetModConfigData("ICON_SIZE")
-local MOD_LIST = {}
 local modimport = modimport
 local GetModConfigData = GetModConfigData
 
@@ -73,9 +72,6 @@ else                    --- Old/New mode ---
 		{ name = "EVERYTHING",       atlas = GetCraftingMenuAtlas, image = "filter_none.tex",      show_hidden = true },
 	}
 	for i, v in ipairs(CRAFTING_FILTER_DEFS) do
-		--if GetModConfigData("RECIPE_SUP") and (i > 4 and i < 18) then
-		--	MOD_LIST[v.name] = {recipes={unpack(CRAFTING_FILTERS[v.name].recipes), unpack(CRAFTING_FILTERS["ARMOUR"].recipes)}}
-		--end -- Recipe2 support
 		CRAFTING_FILTERS[v.name] = v
 	end
 
@@ -727,15 +723,6 @@ else                    --- Old/New mode ---
 			filter.default_sort_values = table.invert(filter.recipes)
 		end
 	end
-	-- RECIPE2 SUPPORT --
-	--if GetModConfigData("RECIPE_SUP") then
-	--	for name, filter in pairs(MOD_LIST) do
-	--		for _, recipe in ipairs(filter.recipes) do
-	--			if AllRecipes[recipe].rpc_id > 1000 then
-	--				print("WORK?",name, recipe)
-	--				AddRecipeToFilter(recipe, name)
-	--end	end end end
-	--------------------
 	CRAFTING_FILTERS.FAVORITES.recipes = function() return TheCraftingMenuProfile:GetFavorites() end
 	CRAFTING_FILTERS.FAVORITES.default_sort_values = function() return TheCraftingMenuProfile:GetFavoritesOrder() end
 end

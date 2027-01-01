@@ -9,10 +9,12 @@ local TEMPLATES = require "widgets/redux/templates"
 local RecipeTile = require("widgets/recipetile")
 local CraftingMenuIngredients = require "widgets/redux/craftingmenu_ingredients"
 
-Assets = {
-	Asset("IMAGE", "images/crafting_menu_avatars_o.tex"),
-	Asset("ATLAS", "images/crafting_menu_avatars_o.xml"),
-}
+Assets = {}
+
+if GetModConfigData("CHAR_ICON") == 1 then
+	table.insert(Assets, Asset("IMAGE", "images/crafting_menu_avatars_o.tex"))
+	table.insert(Assets, Asset("ATLAS", "images/crafting_menu_avatars_o.xml"))
+end
 
 local Assets = Assets
 local env = env
@@ -28,11 +30,20 @@ if type(FN_KEYS) == "string" and GLOBAL:rawget(FN_KEYS) then FN_KEYS = GLOBAL[FN
 
 GLOBAL.setfenv(1, GLOBAL)
 
+-- Options can't change during the game, so each one is read only once --
+local CFG = setmetatable({}, {
+	__index = function(t, name)
+		local value = GetModConfigData(name)
+		rawset(t, name, value)
+		return value
+	end
+})
+
 STRINGS.UI.TABS_PIN = "Pin to"
 STRINGS.UI.TABS_UNPIN = "Unpin from"
 STRINGS.UI.OPEN_SCRAPBOOK = "Open scrapbook"
 
-if GetModConfigData("TAB_RECIPES") then
+if CFG.TAB_RECIPES then
 	-- empty tabs ingredients create
 	for i = 6, #CRAFTING_FILTER_DEFS - 1 do -- 6 = tools
 		local filter = CRAFTING_FILTER_DEFS[i]
@@ -43,11 +54,11 @@ if GetModConfigData("TAB_RECIPES") then
 end
 
 --- Icons ---
-if GetModConfigData("ICON_PACK") == 1 then
+if CFG.ICON_PACK == 1 then
 	table.insert(Assets, Asset("IMAGE", "images/old/crafting_menu_icons.tex"))
 	table.insert(Assets, Asset("ATLAS", "images/old/crafting_menu_icons.xml"))
 	CRAFTING_ICONS_ATLAS = "images/old/crafting_menu_icons.xml"
-elseif GetModConfigData("ICON_PACK") == 2 then
+elseif CFG.ICON_PACK == 2 then
 	table.insert(Assets, Asset("IMAGE", "images/blk/crafting_menu_icons.tex"))
 	table.insert(Assets, Asset("ATLAS", "images/blk/crafting_menu_icons.xml"))
 	CRAFTING_ICONS_ATLAS = "images/blk/crafting_menu_icons.xml"
@@ -64,18 +75,26 @@ AddClassPostConstruct("widgets/redux/craftingmenu_details",
 	function(self, owner, parent_widget, panel_width, panel_height)
 		local _PopulateRecipeDetailPanel = self.PopulateRecipeDetailPanel
 		self.PopulateRecipeDetailPanel = function(self, data, skin_name)
+			local old_root = self.root_left
 			_PopulateRecipeDetailPanel(self, data, skin_name)
 			if data == nil then
 				self.scrap_button = nil
 				self.pin_button = nil
-				self:KillAllChildren()
 				return
 			end
-			if GetModConfigData("SCRAP_BOOK") then
+			if self.root_left == old_root then
+				-- the game only refreshed the same recipe, our buttons are still there --
+				if self.scrap_button ~= nil and self.scrap_button.inst:IsValid() and
+						TheScrapbookPartitions:WasViewedInScrapbook(data.recipe.name) then
+					self.scrap_button:Show()
+				end
+				return
+			end
+			if CFG.SCRAP_BOOK then
 				local atlas = resolvefilepath("images/loading_screen_icons.xml")
 
 				-- Scrapbook Button
-				local is_viewed = data and TheScrapbookPartitions:WasViewedInScrapbook(data.recipe.name) or false
+				local is_viewed = TheScrapbookPartitions:WasViewedInScrapbook(data.recipe.name)
 				local scrap_button = self:AddChild(Widget("left_root")):AddChild(ImageButton(atlas, "icon_lore.tex",
 					"icon_lore.tex", nil, "icon_lore.tex", nil, { .35, .35 }, { 0, 0 }))
 				scrap_button:SetPosition(-self.panel_width / 2 + 2, self.build_button_root:GetLocalPosition().y - 2)
@@ -113,7 +132,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_details",
 			end
 
 			-- Recipe in tabs pin Button
-			if GetModConfigData("TAB_SUPPORT") and GetModConfigData("TAB_RECIPES") and self.from_filter_name ~= "FAVORITES" and self.from_filter_name ~= "CHARACTER" and self.from_filter_name ~= "CRAFTING_STATION" then
+			if CFG.TAB_SUPPORT and CFG.TAB_RECIPES and self.from_filter_name ~= "FAVORITES" and self.from_filter_name ~= "CHARACTER" and self.from_filter_name ~= "CRAFTING_STATION" then
 				local function GetRepiceIndex(self)
 					if data and TABS_LIST[self.from_filter_name] and TABS_LIST[self.from_filter_name].ingredients then
 						for index, existing_recipe in ipairs(TABS_LIST[self.from_filter_name].ingredients) do
@@ -197,7 +216,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_widget", function(self, owner,
 		self:Refresh()
 	end
 
-	if GetModConfigData("FAV_SHOW_ALL") then
+	if CFG.FAV_SHOW_ALL then
 		local function IsRecipeValidForFilter(self, recipename, filter_recipes)
 			if filter_recipes then
 				return filter_recipes[recipename] ~= nil
@@ -306,7 +325,7 @@ CraftingMenuWidget.MakeRecipeList = function(self, width, height)
 					w.data ~= nil and Profile:GetLastUsedSkinForItem(w.data.recipe.name) or nil)
 			end
 			----------- Edit -----------
-			if GetModConfigData("SUB_INGR") then
+			if CFG.SUB_INGR then
 				w.cell_root.sub_ingredients = w.cell_root.parent:AddChild(Widget("sub_ingredients"))
 				w.cell_root.sub_ingredients:MoveToFront()
 				w.cell_root.background = w.cell_root.sub_ingredients:AddChild(ThreeSlice(
@@ -417,7 +436,7 @@ CraftingMenuWidget.MakeRecipeList = function(self, width, height)
 		w.fgcount:Hide()
 		w.bg:MoveToBack()
 
-		if GetModConfigData("CRAFT_COUNT") then
+		if CFG.CRAFT_COUNT then
 			w.numtogive = w.bg:AddChild(Text(UIFONT, 45, "", UICOLOURS.GOLD_UNIMPORTANT))
 			w.numtogive:SetPosition(25, -25)
 			w.numtogive:Hide()
@@ -441,14 +460,14 @@ CraftingMenuWidget.MakeRecipeList = function(self, width, height)
 			widget.cell_root:Show()
 			----------- Edit -----------
 			local skin_name
-			if GetModConfigData("CRAFT_SKIN") then
+			if CFG.CRAFT_SKIN then
 				local last_skin = Profile:GetLastUsedSkinForItem(recipe.name)
 				if last_skin ~= nil and TheInventory:CheckOwnership(last_skin) then
 					skin_name = last_skin
 				end
 			end
 
-			if GetModConfigData("CRAFT_COUNT") then
+			if CFG.CRAFT_COUNT then
 				if data.recipe.numtogive ~= nil and data.recipe.numtogive > 1 then
 					widget.numtogive:SetString("x" .. data.recipe.numtogive)
 					widget.numtogive:Show()
@@ -505,7 +524,7 @@ CraftingMenuWidget.MakeRecipeList = function(self, width, height)
 		widget.data = data
 	end
 
-	local size = GetModConfigData("COMP_CM") and { 0.25, 4, 5 } or { 0.5, 3, 7 }
+	local size = CFG.COMP_CM and { 0.25, 4, 5 } or { 0.5, 3, 7 }
 
 	local grid = TEMPLATES.ScrollingGrid(
 		{},
@@ -543,11 +562,11 @@ end
 
 --- Ing quick craft ---
 --- Thanks a lot for the first base code Zaptrap --
-if GetModConfigData("CRAFT_ING") then
-	AddClassPostConstruct("widgets/ingredientui",
+if CFG.CRAFT_ING then
+	-- replaces the vanilla constructor, so the widget is not built twice --
+	require("widgets/ingredientui")._ctor =
 		function(self, atlas, image, quantity, on_hand, has_enough, name, owner, recipe_type, quant_text_scale,
 						 ingredient_recipe)
-			self:Kill()
 			ImageButton._ctor(self, resolvefilepath("images/hud.xml"), has_enough and "inv_slot.tex" or "resource_needed.tex")
 
 			local hud_atlas = resolvefilepath("images/hud.xml")
@@ -638,14 +657,16 @@ if GetModConfigData("CRAFT_ING") then
 								": " ..
 								(ingredient_recipe.recipe.actionstr ~= nil and STRINGS.UI.CRAFTING.RECIPEACTION[ingredient_recipe.recipe.actionstr] or STRINGS.UI.CRAFTING.BUILD)
 					end
-					self.fg:ScaleToSize(self.ing:GetSize())
+					if self.fg ~= nil then -- a buffered structure has no mark --
+						self.fg:ScaleToSize(self.ing:GetSize())
+					end
 
 					self.onclick = function()
 						if self.ingredient_recipe ~= nil and meta.can_build then
 							DoRecipeClick(self.owner, self.ingredient_recipe.recipe, self.skin_name)
 						end
 					end
-				elseif GetModConfigData("DEEP_CRAFT_ING") then
+				elseif CFG.DEEP_CRAFT_ING then
 					-- ingredient itself can't be built yet (missing its own sub-ingredients) --
 					-- find the closest thing in its ingredient chain we can craft right now --
 					local deep_recipe = FindDeepCraftIngredient(owner, ingredient_recipe.recipe)
@@ -744,7 +765,7 @@ if GetModConfigData("CRAFT_ING") then
 				local inv_image = self.skin_name and self.skin_name .. ".tex" or self.def_image
 				self.ing:SetTexture(GetInventoryItemAtlas(inv_image, true) or self.def_atlas, inv_image)
 			end
-		end)
+		end
 end
 
 --- Recipe names are not always prefab names (walter_rope, hermitshop_*...), so STRINGS.NAMES can be nil ---
@@ -914,53 +935,18 @@ local function RefreshFilterPopup(pinslot, filter_recipe)
 end
 
 --- Compact pinn bar ---
-if GetModConfigData("COMP_PINBAR") then
+if CFG.COMP_PINBAR then
 	TUNING.MAX_PINNED_RECIPES = 12
 end
 AddClassPostConstruct("widgets/redux/craftingmenu_pinbar", function(self, owner, crafting_hud, height)
-	if GetModConfigData("COMP_PINBAR") then
-		local PinSlot = require "widgets/redux/craftingmenu_pinslot"
-		local buttonsize = 60 -- 64
-		local y = 241       -- 378 -76 -61
-		self.pin_slots = {}
-		local pinned_recipes = TheCraftingMenuProfile:GetPinnedRecipes()
-
-		local function FindPinUp(_pin)
-			for i = _pin.slot_num - 1, 1, -1 do
-				if self.pin_slots[i]:IsVisible() then
-					return self.pin_slots[i]
-				end
-			end
-
-			if self.crafting_hud:IsCraftingOpen() and TheInput:ControllerAttached() then
-				return self.page_spinner
-			end
+	if CFG.COMP_PINBAR then
+		-- the game already made all 12 slots (MAX_PINNED_RECIPES above), just put them closer --
+		for i, pin_slot in ipairs(self.pin_slots) do
+			pin_slot:SetPosition(0, 241 - 63 * (i - 1))
 		end
-
-		local function FindPinDown(_pin)
-			for i = (_pin.slot_num or 0) + 1, TUNING.MAX_PINNED_RECIPES do
-				if self.pin_slots[i]:IsVisible() then
-					return self.pin_slots[i]
-				end
-			end
-		end
-
-		for i = 1, TUNING.MAX_PINNED_RECIPES do
-			local pin_slot = self.root:AddChild(PinSlot(self.owner, crafting_hud, i, pinned_recipes[i]))
-			pin_slot:SetPosition(0, y)
-			pin_slot.FindPinUp = FindPinUp
-			pin_slot.FindPinDown = FindPinDown
-			pin_slot.hide_cursor = true
-			pin_slot.in_pinbar = true
-			table.insert(self.pin_slots, pin_slot)
-
-			y = y - buttonsize - 3 -- 13
-		end
-
-		self.focus_forward = self.pin_slots[1]
 	end
 
-	if GetModConfigData("CHR_PINBAR") then
+	if CFG.CHR_PINBAR then
 		local _RefreshPinnedRecipes = self.RefreshPinnedRecipes
 		self.RefreshPinnedRecipes = function(self)
 			_RefreshPinnedRecipes(self)
@@ -980,14 +966,14 @@ end)
 -- Tabs client_only port --
 AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner, craftingmenu, slot_num, pin_data)
 	-- Crafting Visibility keeps refreshing every pin slot ever created, even killed ones (the pin bar --
-	-- is rebuilt by FIX_PINBAR). Without a recipe there is nothing to refresh, so it skips them --
+	-- can be rebuilt with the HUD). Without a recipe there is nothing to refresh, so it skips them --
 	local _Kill = self.Kill
 	self.Kill = function(self)
 		self.recipe_name = nil
 		_Kill(self)
 	end
 
-	if GetModConfigData("CRAFT_COUNT") then
+	if CFG.CRAFT_COUNT then
 		-- not a child of item_img: the game kills all its children when the slot is empty --
 		local side = craftingmenu.is_left_aligned and 1 or -1 -- the button image is mirrored on the right
 		self.numtogive = self.craft_button.image:AddChild(Text(UIFONT, 35, "", UICOLOURS.GOLD_UNIMPORTANT))
@@ -997,7 +983,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 	end
 
 	----------- Edit: unpin ("x") via right-click instead of left-click -----------
-	if GetModConfigData("UNPIN_RMB") then
+	if CFG.UNPIN_RMB then
 		local _UnpinOnClick = self.craft_button.onclick
 		self.craft_button.onclick = function()
 			if self.unpin_button.focus then
@@ -1017,7 +1003,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 		end
 	end
 
-	if GetModConfigData("TAB_SUPPORT") then
+	if CFG.TAB_SUPPORT then
 		self.filter_name = (self.recipe_name ~= nil and string.find(self.recipe_name, "filter_")) and
 				string.sub(self.recipe_name, 8) or nil
 
@@ -1049,14 +1035,14 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 		self.craft_button.OnControl = function(_self, control, down)
 			if ImageButton.OnControl(_self, control, down) then return true end
 			if self.focus and down and not _self.down then
-				if not TheInput:ControllerAttached() or not self.craftingmenu:IsCraftingOpen() or not control == CONTROL_MENU_MISC_1 or self.recipe_name ~= nil then
+				if not TheInput:ControllerAttached() or not self.craftingmenu:IsCraftingOpen() or control ~= CONTROL_MENU_MISC_1 or self.recipe_name ~= nil then
 					return _OnControl(_self, control, down)
 				end
 
 				local recipe_name, skin_name = self.craftingmenu:GetCurrentRecipeName()
 				if recipe_name ~= nil then
 					return _OnControl(_self, control, down)
-				elseif control == CONTROL_MENU_MISC_1 then
+				else
 					local curr_filter = "filter_" .. self.craftingmenu.craftingmenu.current_filter_name
 					self.filter_name = self.craftingmenu.craftingmenu.current_filter_name
 					self:SetRecipe(curr_filter, nil)
@@ -1074,64 +1060,47 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 			return _RefreshCraftingHelpText(self, controller_id)
 		end
 
-		if GetModConfigData("TAB_RECIPES") then
-			local function GetFilterData(filter_name)
-				for _, filter in ipairs(CRAFTING_FILTER_DEFS) do
-					if filter.name == filter_name then
-						return filter
+		if CFG.TAB_RECIPES then
+			local MAX_TAB_RECIPES = 6
+			local MAX_STATION_RECIPES = 5
+
+			-- first "count" recipes that pass the check --
+			local function CollectIngredients(recipes, count, is_valid)
+				local ingredients = {}
+				for _, name in ipairs(recipes) do
+					if #ingredients >= count then
+						break
+					end
+					if is_valid(name) then
+						table.insert(ingredients, CreateRecipeIngredient(name))
 					end
 				end
-				return nil
+				return ingredients
 			end
 
 			self.CreateFilterRecipe = function(self)
 				local recipe = {
-					name = self.recipe_name and self.recipe_name or 'filter',
+					name = self.recipe_name or "filter",
 					ingredients = {},
 					tech_ingredients = {},
 					character_ingredients = {}
 				}
-				local filter_data = GetFilterData(self.filter_name)
-				if self.filter_name == "FAVORITES" then --update fav tab
-					local fav = TheCraftingMenuProfile:GetFavorites()
-					local j = 0
-					local count = GetModConfigData("Favorite count") or 6
-					for i = 1, count do
-						while j < #fav do -- if first 4 items have special tag
-							j = j + 1
-							local data_f = GetValidRecipe(fav[j])
-							if data_f ~= nil and data_f.builder_tag == nil then
-								table.insert(recipe.ingredients, CreateRecipeIngredient(fav[j]))
-								break
-							end
-						end
-					end
-				elseif self.filter_name == "CHARACTER" then --update char tab
-					local j = 0
-					local count = GetModConfigData("Character count") or 6
-					for i = 1, count do
-						while j < #CRAFTING_FILTERS["CHARACTER"].recipes do -- if first items have special tag
-							j = j + 1
-							local data_c = GetValidRecipe(CRAFTING_FILTERS["CHARACTER"].recipes[j])
-							if data_c ~= nil and data_c.builder_tag ~= nil and owner ~= nil and owner:HasTag(data_c.builder_tag) then
-								table.insert(recipe.ingredients, CreateRecipeIngredient(CRAFTING_FILTERS["CHARACTER"].recipes[j]))
-								break
-							end
-						end
-					end
-				elseif self.filter_name == "CRAFTING_STATION" then --update station tab
-					local j = 0
-					for i = 1, 5 do
-						while j < #CRAFTING_FILTERS["CRAFTING_STATION"].recipes do -- if first 4 items have special tag
-							j = j + 1
-							local data_s = self.craftingmenu:GetRecipeState(CRAFTING_FILTERS["CRAFTING_STATION"].recipes[j])
-							if data_s ~= nil and data_s.meta.can_build then
-								table.insert(recipe.ingredients, CreateRecipeIngredient(CRAFTING_FILTERS["CRAFTING_STATION"].recipes[j]))
-								break
-							end
-						end
-					end
-				elseif TABS_LIST[self.filter_name] and TABS_LIST[self.filter_name].ingredients then
+				if self.filter_name == "FAVORITES" then
+					recipe.ingredients = CollectIngredients(TheCraftingMenuProfile:GetFavorites(), MAX_TAB_RECIPES, function(name)
+						local data = GetValidRecipe(name)
+						return data ~= nil and data.builder_tag == nil
+					end)
+				elseif self.filter_name == "CHARACTER" then
+					recipe.ingredients = CollectIngredients(CRAFTING_FILTERS.CHARACTER.recipes, MAX_TAB_RECIPES, function(name)
+						local data = GetValidRecipe(name)
+						return data ~= nil and data.builder_tag ~= nil and owner ~= nil and owner:HasTag(data.builder_tag)
+					end)
+				elseif self.filter_name == "CRAFTING_STATION" then
+					recipe.ingredients = CollectIngredients(CRAFTING_FILTERS.CRAFTING_STATION.recipes, MAX_STATION_RECIPES, function(name)
+						local data = self.craftingmenu:GetRecipeState(name)
+						return data ~= nil and data.meta.can_build
+					end)
+				elseif TABS_LIST[self.filter_name] ~= nil then
 					recipe.ingredients = TABS_LIST[self.filter_name].ingredients
 				end
 				return recipe
@@ -1165,21 +1134,19 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 		local item_size = 80
 		local atlas = resolvefilepath(CRAFTING_ATLAS)
 		local craftmenu = self.craftingmenu.craftingmenu
-		if GetModConfigData("TAB_SUPPORT") then
+		if CFG.TAB_SUPPORT then
 			self:UpdateFilterName()
 		end
 
 		------ Add this  -----------
-		if GetModConfigData("TAB_SUPPORT") and self.filter_name ~= nil and craftmenu.filter_buttons[self.filter_name] then
+		if CFG.TAB_SUPPORT and self.filter_name ~= nil and craftmenu.filter_buttons[self.filter_name] then
 			local button = craftmenu.filter_buttons[self.filter_name]
-			local can_prototype = false
-			local new_recipe_available = false
 			local inv_atlas = button.filter_img.atlas
 			local inv_image = button.filter_img.texture
 
-			if GetModConfigData("TAB_RECIPES") then
+			if CFG.TAB_RECIPES and self.recipe_popup:IsVisible() then
 				local filter_recipe = self:CreateFilterRecipe()
-				if self.recipe_popup:IsVisible() and #filter_recipe.ingredients > 0 then
+				if #filter_recipe.ingredients > 0 then
 					RefreshFilterPopup(self, filter_recipe)
 				end
 			end
@@ -1199,7 +1166,6 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 							num_can_build = num_can_build + 1
 							if data_recipes.meta.build_state == "prototype" then
 								has_prototypeable = true
-								can_prototype = true
 							elseif data_recipes.meta.build_state == "buffered" then
 								has_buffered = true
 							end
@@ -1228,7 +1194,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_pinslot", function(self, owner
 			_Refresh(self)
 		end
 
-		if GetModConfigData("CRAFT_COUNT") then
+		if CFG.CRAFT_COUNT then
 			if data ~= nil and data.recipe ~= nil and data.meta ~= nil then
 				if data.recipe.numtogive ~= nil and data.recipe.numtogive > 1 then
 					self.numtogive:SetString("x" .. data.recipe.numtogive)
@@ -1247,10 +1213,9 @@ end)
 
 -- Compact menu --
 local CraftingMenuDetails = require "widgets/redux/craftingmenu_details"
-local CraftingMenuPinBar = require "widgets/redux/craftingmenu_pinbar"
 
-local HEIGHT = GetModConfigData("COMP_CM") and 650 or 600
-local SCALE = GetModConfigData("COMP_CM") and 0.75 or 0.85
+local HEIGHT = CFG.COMP_CM and 650 or 600
+local SCALE = CFG.COMP_CM and 0.75 or 0.85
 local SEARCH_BOX_HEIGHT = 40
 
 AddClassPostConstruct("widgets/redux/craftingmenu_skinselector", function(self, recipe, owner, skin_name)
@@ -1271,7 +1236,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_widget", function(self, owner,
 end)
 
 -- Overridden on the class for the same reason as MakeRecipeList --
-if GetModConfigData("COMP_CM") then
+if CFG.COMP_CM then
 	CraftingMenuWidget.UpdateEventButtonLayout = function(self)
 		local is_event_layout = self.event_layout
 		self.event_layout = self.special_event_filter.num_can_build ~= nil and self.special_event_filter.num_can_build > 0 or
@@ -1303,7 +1268,9 @@ if GetModConfigData("COMP_CM") then
 	end
 
 	CraftingMenuWidget.MakeFrame = function(self, width, height)
-		width = 350 -- the vanilla constructor always passes 500
+		-- the vanilla hud always passes 500x600 --
+		width = 350
+		height = HEIGHT
 		local w = Widget("crafting_menu_frame")
 
 		local atlas = resolvefilepath(CRAFTING_ATLAS)
@@ -1505,8 +1472,8 @@ if GetModConfigData("COMP_CM") then
 end
 
 AddClassPostConstruct("widgets/redux/craftingmenu_hud", function(self, owner, is_left_aligned)
-	if GetModConfigData("COMP_CM") then
-		if GetModConfigData("FIX_PINBAR") then
+	if CFG.COMP_CM then
+		if CFG.FIX_PINBAR then
 			self.closed_pos = Vector3(0, 0, 0)
 			self.opened_pos = Vector3(450, 0, 0)
 		elseif is_left_aligned then
@@ -1516,18 +1483,12 @@ AddClassPostConstruct("widgets/redux/craftingmenu_hud", function(self, owner, is
 			self.closed_pos = Vector3(0, 0, 0)
 			self.opened_pos = Vector3(-370, 0, 0)
 		end
-		self.craftingmenu:Kill()
-		self.craftingmenu = self.ui_root:AddChild(CraftingMenuWidget(owner, self, HEIGHT))
 		self.craftingmenu:SetPosition(is_left_aligned and -180 or 180, 20)
-		self.craftingmenu:Disable()
 
-		self.nav_hint = self.craftingmenu.nav_hint
-
-		if GetModConfigData("FIX_PINBAR") then
+		if CFG.FIX_PINBAR then
 			self.pb_root = self:AddChild(Widget("craftingmenu_root"))
-			self.pinbar:KillAllChildren()
-			self.pinbar = self.pb_root:AddChild(CraftingMenuPinBar(owner, self, HEIGHT))
-			self.pinbar:SetPosition(0, GetModConfigData("COMP_PINBAR") and 40 or 0)
+			self.pb_root:AddChild(self.pinbar) -- moved out of the sliding menu root
+			self.pinbar:SetPosition(0, CFG.COMP_PINBAR and 40 or 0)
 			self.pb_root:MoveToBack()
 
 			self.is_left_aligned = false
@@ -1538,12 +1499,18 @@ AddClassPostConstruct("widgets/redux/craftingmenu_hud", function(self, owner, is
 
 
 		self:RefreshControllers(TheInput:ControllerAttached())
+		if CFG.FIX_PINBAR and is_left_aligned then
+			-- the pinbar is on the other side now, remove the links the vanilla constructor made --
+			self.craftingmenu.filter_panel.filter_grid:ClearFocusDirs()
+			self.craftingmenu.recipe_grid:ClearFocusDirs()
+			self.pinbar:ClearFocusDirs()
+		end
 		self.craftingmenu:DoFocusHookups()
 
 		self.is_left_aligned = is_left_aligned
 	end
 
-	if GetModConfigData("TAB_SUPPORT") then
+	if CFG.TAB_SUPPORT then
 		self.GetRecipeState = function(self, recipe_name)
 			return (recipe_name ~= nil and string.find(recipe_name, "filter_")) and { meta = {} } or
 					self.valid_recipes[recipe_name]
@@ -1552,7 +1519,7 @@ AddClassPostConstruct("widgets/redux/craftingmenu_hud", function(self, owner, is
 end)
 
 AddClassPostConstruct("craftingmenuprofile", function(self)
-	if GetModConfigData("CHR_PINBAR") then
+	if CFG.CHR_PINBAR then
 		local function findIndex(tbl, value)
 			for index, v in ipairs(tbl) do
 				if v == value then
@@ -1583,7 +1550,7 @@ AddClassPostConstruct("craftingmenuprofile", function(self)
 		end
 	end
 
-	if GetModConfigData("TAB_SUPPORT") and GetModConfigData("TAB_RECIPES") then
+	if CFG.TAB_SUPPORT and CFG.TAB_RECIPES then
 		self.SetTabRecipes = function(self, tab_name, index, recipe_name)
 			if tab_name and TABS_LIST[tab_name] and index then
 				table.remove(TABS_LIST[tab_name].ingredients, index)
@@ -1593,6 +1560,13 @@ AddClassPostConstruct("craftingmenuprofile", function(self)
 					ingredients = {}
 				}
 				table.insert(TABS_LIST[tab_name].ingredients, CreateRecipeIngredient(recipe_name))
+				-- it was unavailable on load and is pinned again, don't save it twice --
+				local unavailable = TABS_LIST[tab_name].unavailable or {}
+				for i = #unavailable, 1, -1 do
+					if unavailable[i].name == recipe_name then
+						table.remove(unavailable, i)
+					end
+				end
 				self.dirty = true
 			end
 		end
@@ -1605,6 +1579,10 @@ AddClassPostConstruct("craftingmenuprofile", function(self)
 					data.tabs_items[tab_name] = {}
 					for _, ingredient in ipairs(tab_data.ingredients) do
 						table.insert(data.tabs_items[tab_name], ingredient.type)
+					end
+					-- put back recipes that don't exist right now (disabled mod, event), at their old places --
+					for _, v in ipairs(tab_data.unavailable or {}) do
+						table.insert(data.tabs_items[tab_name], math.min(v.index, #data.tabs_items[tab_name] + 1), v.name)
 					end
 				end
 
@@ -1622,12 +1600,14 @@ AddClassPostConstruct("craftingmenuprofile", function(self)
 					if status and data then
 						for tab_name, recipes in pairs(data.tabs_items) do
 							TABS_LIST[tab_name] = {
-								ingredients = {}
+								ingredients = {},
+								unavailable = {}
 							}
-							for _, recipe in ipairs(recipes) do
-								local data_t = GetValidRecipe(recipe)
-								if data_t then
+							for i, recipe in ipairs(recipes) do
+								if GetValidRecipe(recipe) then
 									table.insert(TABS_LIST[tab_name].ingredients, CreateRecipeIngredient(recipe))
+								else
+									table.insert(TABS_LIST[tab_name].unavailable, { name = recipe, index = i })
 								end
 							end
 						end

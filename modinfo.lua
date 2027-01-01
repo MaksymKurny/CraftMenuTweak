@@ -1,6 +1,6 @@
 name = "Craft Menu Tweak"
 author = "Godless"
-version = "6.77"
+version = "6.80"
 description = [[
 Customize the crafting menu to your taste, open the mod settings and turn on the necessary functions.
 Налаштуйте меню крафту на свій смак, відкривай налаштування моду і вмикай необхідні функції.
@@ -37,7 +37,6 @@ local LOCALE =
 		CHR_PINBAR = "Character pinn bar",
 		OLD_NEW = "Old/New mode",
 		COMP_CM = "Compact craft menu",
-		RECIPE_SUP = "Mod Recipe Support",
 		ICON_OLD = "Old",
 		ICON_BLACK = "Black",
 		ICON_ORG = "Origin",
@@ -62,7 +61,6 @@ local LOCALE =
 		CHR_PINBAR_HOVER = "Adds an additional tab that will change depending on the selected character.",
 		OLD_NEW_HOVER = "Changes the location of all crafts to the old place and removes new filters.",
 		COMP_CM_HOVER = "Makes the menu compacted but higher.",
-		RECIPE_SUP_HOVER = "If you do not see recipes from the mod in the filters, enable this option",
 		FAV_SHOW_AL_HOVER = "Show all recipe in favorite filter.",
 		CRAFT_COUNT_HOVER = "Displays information about the number of items you will receive after crafting.",
 		UNPIN_RMB_HOVER = "Unpin a pinned recipe by right-clicking its unpin (x) icon instead of left-clicking it.",
@@ -100,7 +98,6 @@ local LOCALE =
 		CHR_PINBAR = "Пин панель персонажа",
 		OLD_NEW = "Старо/Новий режим",
 		COMP_CM = "Компактное крафт меню",
-		RECIPE_SUP = "Поддержка рецептов из модов",
 		ICON_OLD = "Старий",
 		ICON_BLACK = "Чёрний",
 		ICON_ORG = "Оригинальный",
@@ -123,7 +120,6 @@ local LOCALE =
 		CHR_PINBAR_HOVER = "Добавляет дополнительную вкладку которая будет меняться взависимости от выбраного персонажа.",
 		OLD_NEW_HOVER = "Изменяет положение крафтов на старое место и удаляет новые фильтры.",
 		COMP_CM_HOVER = "Уменьшает меню, делая его уже",
-		RECIPE_SUP_HOVER = "Если у вас не отображаются рецепты на вкладках, вслючите авто поддержку",
 		FAV_SHOW_AL_HOVER = "Показывает все рецепты в фильтре избранного.",
 		CRAFT_COUNT_HOVER = "Отображает информацию о количестве предметов, которые вы получите после крафта.",
 		UNPIN_RMB_HOVER = "Открепляет закреплённый рецепт по клику ПКМ на иконке открепления (крестик) вместо ЛКМ.",
@@ -162,7 +158,6 @@ local LOCALE =
 		CHR_PINBAR = "固定角色栏",
 		OLD_NEW = "旧/新模式",
 		COMP_CM = "窄的三行制作栏",
-		RECIPE_SUP = "模组配方识别",
 		ICON_OLD = "传统风格",
 		ICON_BLACK = "黑色风格",
 		ICON_ORG = "当前风格",
@@ -187,7 +182,6 @@ local LOCALE =
 		CHR_PINBAR_HOVER = "添加一个额外的选项卡，会根据所选角色更改。",
 		OLD_NEW_HOVER = "制作栏还是现在的UI，但是选项卡都变成传统的，配方也都对应调整到传统配方选项卡里",
 		COMP_CM_HOVER = "把制作栏变得窄但更高，以方便分割出来快捷制作栏固定在最左侧",
-		RECIPE_SUP_HOVER = "如果制作栏里找不到模组配方，打开此功能",
 		FAV_SHOW_AL_HOVER = "在收藏选项卡中显示所有配方。",
 		CRAFT_COUNT_HOVER = "显示制作后将获得的物品数量信息。",
 		UNPIN_RMB_HOVER = "通过右键点击取消固定图标（叉号）来取消固定配方，而不是左键点击。",
@@ -264,5 +258,4 @@ configuration_options =
 	MakeOption("CHR_PINBAR"),
 	MakeOption("OLD_NEW"),
 	MakeOption("COMP_CM"),
-	MakeOption("RECIPE_SUP"),
 }
